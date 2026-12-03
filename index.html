@@ -367,31 +367,24 @@
     </div>
   </div>
 
-  <div class="usd-controls">
-    <div class="cap-row">
-      <label for="capital-usd">Capital USD a invertir</label>
-      <input class="mini-input" id="capital-usd" type="number" step="50" value="8000" oninput="onUsdSettingsChange()"/>
-      <span class="pat-hint">Los montos de cada ETF se calculan sobre este capital</span>
-    </div>
-  </div>
-
   <div class="table-wrap">
     <div class="table-head">
       <span>🎯 ETFs en Interactive Brokers</span>
-      <small id="etf-status">precios de respaldo (cierre 23/10/2026)</small>
+      <small id="etf-status">precios de respaldo (cierre 3/12/2026)</small>
     </div>
     <div class="table-scroll">
       <table class="table-static">
         <thead><tr>
           <th class="left">Ticker</th>
           <th class="left" style="min-width:200px">Activo</th>
-          <th>Asig.</th>
-          <th>Monto a comprar</th>
+          <th>Cantidad</th>
+          <th>PPP USD</th>
           <th>Precio USD</th>
           <th title="Variación del precio respecto del cierre anterior">Var. % día</th>
-          <th>Cant. est.</th>
-          <th>Cant. real</th>
+          <th>Base de coste</th>
           <th>Valor USD</th>
+          <th>G/P USD</th>
+          <th>G/P %</th>
         </tr></thead>
         <tbody id="etf-tbody"></tbody>
         <tfoot id="etf-tfoot"></tfoot>
@@ -828,80 +821,62 @@ function getBalanzTotalUSD() {
 }
 
 // ===== Bloque USD: ETFs de Interactive Brokers =====
-// px0 = precio de respaldo (cierre del 23/10/2026). Si Yahoo responde, el precio en vivo lo reemplaza.
+// Posiciones reales de Interactive Brokers (compra del 3/12/2026). qty = cantidad, costo = base de coste total en USD, px0 = precio de respaldo (último de IB, 3/12/2026). Si Yahoo responde, el precio en vivo lo reemplaza.
 const IBKR_ETFS = [
-  { sym: 'VTI',  name: 'Vanguard Total Stock Market',           pct: 25, px0: 373.88 },
-  { sym: 'VUG',  name: 'Vanguard Growth ETF',                   pct: 25 }, // sin precio de respaldo: lo trae el Sheet (agregar VUG en la pestaña "etfs usd")
-  { sym: 'VXUS', name: 'Vanguard Total International Stock',    pct: 15, px0: 82.53 },
-  { sym: 'SCHD', name: 'Schwab US Dividend Equity',             pct: 15, px0: 35.24 },
-  { sym: 'XLV',  name: 'Health Care Select Sector SPDR',        pct: 10, px0: 179.69 },
-  { sym: 'VCSH', name: 'Vanguard Short-Term Corporate Bond',    pct: 10 }, // sin precio de respaldo: lo trae el Sheet (agregar VCSH en la pestaña "etfs usd")
+  { sym: 'VTI',  name: 'Vanguard Total Stock Market',           qty: 6.9668, costo: 2531.18, px0: 363.04 },
+  { sym: 'VXUS', name: 'Vanguard Total International Stock',    qty: 21,     costo: 1704.21, px0: 81.08 },
+  { sym: 'XLV',  name: 'Health Care Select Sector SPDR',        qty: 5,      costo: 912.50,  px0: 182.17 },
+  { sym: 'VCSH', name: 'Vanguard Short-Term Corporate Bond',    qty: 5,      costo: 387.08,  px0: 77.21 },
 ];
 const USD_SETTINGS_KEY = 'portfolio_usd_settings_v2';
-
-function getCapitalUSD() { return parseFloat(document.getElementById('capital-usd').value) || 0; }
 
 function buildEtfTable() {
   document.getElementById('etf-tbody').innerHTML = IBKR_ETFS.map((e, i) => `<tr class="${i%2===0?'even':'odd'}">
     <td class="left"><span class="sym" style="background:${COLORS[(i+2)%COLORS.length]}">${e.sym}</span></td>
     <td class="left" style="font-size:12px;color:#94a3b8;white-space:nowrap">${e.name}</td>
-    <td class="dimmed">${e.pct}%</td>
-    <td class="bright" id="etf-monto-${e.sym}">—</td>
+    <td class="dimmed">${String(e.qty).replace('.', ',')}</td>
+    <td class="dimmed">${(e.costo / e.qty).toFixed(2)}</td>
     <td><input class="mini-input" type="number" step="0.01" id="etf-px-${e.sym}" value="${e.px0 || ''}" placeholder="USD" oninput="onUsdSettingsChange()"/></td>
     <td class="dimmed" id="etf-var-${e.sym}">—</td>
-    <td class="dimmed" id="etf-est-${e.sym}">—</td>
-    <td><input class="mini-input" style="width:60px" type="number" step="1" min="0" id="real-${e.sym}" placeholder="—" oninput="onUsdSettingsChange()"/></td>
+    <td class="dimmed">${fUSD(e.costo)}</td>
     <td class="bright" id="etf-val-${e.sym}">—</td>
+    <td id="etf-gp-${e.sym}">—</td>
+    <td id="etf-gpp-${e.sym}">—</td>
   </tr>`).join('');
 }
 
-function loadUsdSettings() {
-  let s = {};
-  try { s = JSON.parse(localStorage.getItem(USD_SETTINGS_KEY) || '{}') || {}; } catch (e) { s = {}; }
-  // El capital NO se restaura de localStorage: manda el valor del HTML (8000) para que no pise con montos viejos.
-  if (s.real) IBKR_ETFS.forEach(e => { if (s.real[e.sym] > 0) document.getElementById('real-' + e.sym).value = s.real[e.sym]; });
-}
-
-function saveUsdSettings() {
-  try {
-    const real = {};
-    IBKR_ETFS.forEach(e => { const v = parseFloat(document.getElementById('real-' + e.sym).value); if (v > 0) real[e.sym] = v; });
-    localStorage.setItem(USD_SETTINGS_KEY, JSON.stringify({ capital: getCapitalUSD(), real }));
-  } catch (e) { /* sin storage: no pasa nada */ }
-}
+function loadUsdSettings() { /* sin ajustes guardados: las cantidades son fijas (posiciones reales) */ }
+function saveUsdSettings() { /* idem */ }
 
 function onUsdSettingsChange() { saveUsdSettings(); recalcPatrimonio(); renderAssetSummary(); }
 
-// Cantidad estimada = monto objetivo / precio. Sin sobrante de cash.
-// Si cargás "Cant. real", esa cantidad pisa a la estimada. Sin precio, la fila vale su monto objetivo.
+// Valor = cantidad real x precio. Sin precio, se valúa a base de coste.
 function calcEtf() {
-  const capital = getCapitalUSD();
   const rows = IBKR_ETFS.map(e => {
-    const monto = capital * e.pct / 100;
     const px = parseFloat(document.getElementById('etf-px-' + e.sym).value) || 0;
-    const real = parseFloat(document.getElementById('real-' + e.sym).value) || 0;
-    const est = px > 0 ? Math.round(monto / px * 100) / 100 : 0; // cantidad (fraccionaria) que compra el monto objetivo
-    const qty = real > 0 ? real : est;
-    const valor = px > 0 ? qty * px : monto;
-    const resto = 0;
-    return { ...e, monto, px, est, real, qty, valor, resto };
+    const valor = px > 0 ? e.qty * px : e.costo;
+    const gp = valor - e.costo;
+    const gpPct = e.costo > 0 ? gp / e.costo * 100 : 0;
+    return { ...e, px, valor, gp, gpPct };
   });
-  const posUSD = rows.reduce((s, r) => s + r.valor, 0);
-  const sobrante = rows.reduce((s, r) => s + r.resto, 0);
-  return { rows, capital, posUSD, sobrante, totalUSD: posUSD + sobrante };
+  const posUSD = rows.reduce((t, r) => t + r.valor, 0);
+  const costoTotal = rows.reduce((t, r) => t + r.costo, 0);
+  return { rows, posUSD, costoTotal, totalUSD: posUSD };
 }
 
 function renderEtf(etf) {
+  const signed = n => (n > 0 ? '+' : n < 0 ? '-' : '') + 'USD ' + Math.abs(n).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2});
+  const cls = n => n > 0.004 ? 'pos' : n < -0.004 ? 'neg' : 'dimmed';
+  const pctTxt = n => (n > 0 ? '+' : '') + n.toFixed(2).replace('.', ',') + '%';
   etf.rows.forEach(r => {
-    document.getElementById('etf-monto-' + r.sym).textContent = fUSD(r.monto); // monto objetivo exacto: la columna suma el capital total
-    document.getElementById('etf-est-' + r.sym).textContent = r.px > 0 ? r.est : '—';
     document.getElementById('etf-val-' + r.sym).textContent = fUSD(r.valor);
+    const gp = document.getElementById('etf-gp-' + r.sym), gpp = document.getElementById('etf-gpp-' + r.sym);
+    gp.textContent = signed(r.gp);   gp.className = cls(r.gp);
+    gpp.textContent = pctTxt(r.gpPct); gpp.className = cls(r.gp);
   });
-  const sumMonto = etf.rows.reduce((t, r) => t + r.monto, 0);
-  const sumPct = etf.rows.reduce((t, r) => t + r.pct, 0);
+  const gpT = etf.totalUSD - etf.costoTotal, gpTPct = etf.costoTotal > 0 ? gpT / etf.costoTotal * 100 : 0;
   document.getElementById('etf-tfoot').innerHTML = `
-    <tr class="total"><td class="left" colspan="2">Total a comprar</td><td style="text-align:right">${sumPct}%</td><td style="text-align:right">${fUSD(sumMonto)}</td><td colspan="5"></td></tr>
-    <tr class="total"><td class="left" colspan="8">Valor total ETFs</td><td style="text-align:right">${fUSD(etf.totalUSD)}</td></tr>`;
+    <tr class="total"><td class="left" colspan="6">Total ETFs</td><td style="text-align:right">${fUSD(etf.costoTotal)}</td><td style="text-align:right">${fUSD(etf.totalUSD)}</td><td class="${cls(gpT)}" style="text-align:right">${signed(gpT)}</td><td class="${cls(gpT)}" style="text-align:right">${pctTxt(gpTPct)}</td></tr>`;
 }
 
 // Precios en vivo de los ETFs (Yahoo Finance vía proxy CORS). Cada precio queda editable a mano.
@@ -999,8 +974,8 @@ async function fetchETFs() {
   }
   const total = IBKR_ETFS.length, ok = nSheet + nYahoo, hora = new Date().toLocaleTimeString('es-AR');
   if (ok === total) statusEl.textContent = '🟢 ' + hora + ' · ' + (nSheet === total ? 'Google Sheets' : nSheet > 0 ? 'Sheets + Yahoo' : 'Yahoo Finance') + ' · precios en USD';
-  else if (ok > 0) statusEl.textContent = '🟡 ' + ok + ' de ' + total + ' precios actualizados · el resto con precio de respaldo (cierre 23/10)';
-  else statusEl.textContent = '🟡 sin precios en vivo · usando respaldo (cierre 23/10/2026) · creá la pestaña "' + ETF_SHEET_NAME + '" en el Sheet o editá a mano';
+  else if (ok > 0) statusEl.textContent = '🟡 ' + ok + ' de ' + total + ' precios actualizados · el resto con precio de respaldo (cierre 3/12)';
+  else statusEl.textContent = '🟡 sin precios en vivo · usando respaldo (cierre 3/12/2026) · creá la pestaña "' + ETF_SHEET_NAME + '" en el Sheet o editá a mano';
   recalcPatrimonio();
 }
 
